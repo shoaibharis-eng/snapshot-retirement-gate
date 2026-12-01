@@ -8,6 +8,19 @@ broken?**
 This is a small verifier that makes that call from evidence. It never creates
 or rewrites a test.
 
+## What changed since the review
+
+Same repository, same one command. Six changes:
+
+| Request | What changed | Where to look |
+|---|---|---|
+| Split the verdict | `UNPROVEN` is a new verdict and a hold: nothing shows a regression, but nothing shows the behaviour survived. `RETIRE_INTERFACE_ONLY` is kept for a proven regression, a frozen test that fails its own assertion | [The idea](#the-idea), [`gate.py`](verifier/gate/gate.py) |
+| Ratified, not authorised | When the gate sees a change without a scope, it notes it in the log. A scope logged after that note is recorded as ratified, and the trace says so | [Scenario 6](traces/6-human-ratifies.md) |
+| Scenario 8 | Every frozen test passes, but a function the renamed one calls changed. The gate flags it as unverified and holds | [Scenario 8](traces/8-untested-dependency-change.md) |
+| Declared obligations | What the code must do is declared in a small file, apart from the tests, and fixed at the freeze. A new condition, `accounted`, checks every obligation, not only the tests | [`obligations.json`](reproduction/obligations.json), [How the gate decides](#how-the-gate-decides) |
+| What the gate knew | Every trace opens with the snapshot, the latest log entry and the obligations the decision was made on, each with its hash | The top of any [trace](traces) |
+| Limitations | A new section on declared obligations, and updates on ratification and on what the code comparison cannot see | [LIMITATIONS.md](LIMITATIONS.md), sections 1 to 3 |
+
 ## Quick start
 
 Python 3.9 or newer. Standard library only, nothing to install.
