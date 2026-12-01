@@ -10,6 +10,7 @@ from reproduction.replay import BASELINE, LAYOUT, ScenarioRun, replay, replay_in
 from reproduction.scenarios import SCENARIOS, find
 from tests.support import ScratchTestCase
 from verifier.gate import Decision, Status, Verdict
+from verifier.gate.obligations import SHOWN, UNCHANGED, UNVERIFIED, VIOLATED
 from verifier.log import InstructionLog, Rename
 from verifier.snapshot import freeze
 from verifier.suite import run_frozen_suite
@@ -28,6 +29,10 @@ def statuses(decision: Decision) -> dict[str, Status]:
     return {finding.check: finding.status for finding in decision.findings}
 
 
+def states(decision: Decision) -> dict[str, str]:
+    return {status.obligation.id: status.state for status in decision.evidence.obligations}
+
+
 class EveryScenarioTests(unittest.TestCase):
     def test_each_scenario_reaches_its_expected_verdict(self):
         for scenario in SCENARIOS:
@@ -37,7 +42,7 @@ class EveryScenarioTests(unittest.TestCase):
                 self.assertTrue(run.as_expected(), run.verdicts())
 
     def test_scenarios_are_numbered_in_order(self):
-        self.assertEqual([scenario.number for scenario in SCENARIOS], list(range(1, 8)))
+        self.assertEqual([scenario.number for scenario in SCENARIOS], list(range(1, 9)))
 
 
 class CleanRenameVersusBehaviourChangeTests(unittest.TestCase):
@@ -60,8 +65,8 @@ class CleanRenameVersusBehaviourChangeTests(unittest.TestCase):
     def test_replaying_through_the_log_separates_them(self):
         self.assertIs(statuses(self.clean)["preserved"], Status.PASS)
         self.assertIs(statuses(self.changed)["preserved"], Status.FAIL)
-        self.assertEqual(self.clean.evidence.rewritten, ())
-        self.assertEqual(self.changed.evidence.rewritten, ("shop.pricing.quote_price",))
+        self.assertEqual(self.clean.evidence.code_changes, {})
+        self.assertEqual(list(self.changed.evidence.code_changes), ["shop.pricing.quote_price"])
 
     def test_both_retire_the_name_but_only_one_is_clean(self):
         self.assertIs(self.clean.verdict, Verdict.RETIRE)
@@ -97,6 +102,41 @@ class UnloggedRepairTests(unittest.TestCase):
     def test_a_human_answer_turns_the_hold_into_a_retirement(self):
         self.assertEqual(run_of("human-ratifies").verdicts(), (Verdict.HOLD, Verdict.RETIRE))
 
+    def test_the_late_sign_off_is_recorded_as_ratified_not_authorised(self):
+        self.assertTrue(decision_of("human-ratifies").retired[0].ratified)
+        self.assertFalse(decision_of("clean-rename").retired[0].ratified)
+
+
+class UntestedDependencyChangeTests(unittest.TestCase):
+    """Scenario 8 against scenario 1: every frozen test passes in both."""
+
+    def setUp(self) -> None:
+        self.clean = decision_of("clean-rename")
+        self.changed = decision_of("untested-dependency-change")
+
+    def test_the_two_look_the_same_to_every_frozen_test(self):
+        self.assertEqual(self.clean.evidence.as_frozen, self.changed.evidence.as_frozen)
+        self.assertEqual(self.clean.evidence.delta, self.changed.evidence.delta)
+        self.assertTrue(self.clean.evidence.rebound.all_passed())
+        self.assertTrue(self.changed.evidence.rebound.all_passed())
+
+    def test_the_changed_dependency_is_flagged_as_unverified(self):
+        self.assertIs(self.clean.verdict, Verdict.RETIRE)
+        self.assertIs(self.changed.verdict, Verdict.UNPROVEN)
+        self.assertEqual(self.changed.retired, ())
+        self.assertIn("depends on shop.catalog.unit_price, which changed", self.changed.unproven[0])
+
+    def test_the_obligation_without_a_test_is_what_separates_them(self):
+        self.assertEqual(states(self.clean)["PRICE-6"], UNCHANGED)
+        self.assertEqual(states(self.changed)["PRICE-6"], UNVERIFIED)
+        for decision in (self.clean, self.changed):
+            shown = [name for name, state in states(decision).items() if state == SHOWN]
+            self.assertEqual(shown, ["PRICE-1", "PRICE-2", "PRICE-3", "PRICE-4", "PRICE-5"])
+        self.assertIn("PRICE-6 has no passing frozen test as evidence", self.changed.unproven[1])
+
+    def test_a_failed_assertion_violates_the_obligation_it_evidences(self):
+        self.assertEqual(states(decision_of("rename-changes-behaviour"))["PRICE-3"], VIOLATED)
+
 
 class ControlTests(unittest.TestCase):
     def test_each_control_breaks_exactly_one_gate_condition(self):
@@ -107,9 +147,8 @@ class ControlTests(unittest.TestCase):
         }
         for slug, check in expected.items():
             with self.subTest(scenario=slug):
-                found = statuses(decision_of(slug))
-                del found["preserved"]  # judged only after the first four pass
-                failed = [name for name, status in found.items() if status is Status.FAIL]
+                gate_conditions = decision_of(slug).findings[:4]
+                failed = [f.check for f in gate_conditions if f.status is Status.FAIL]
                 self.assertEqual(failed, [check])
 
 

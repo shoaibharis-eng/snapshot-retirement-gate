@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from verifier.gate import Decision, Verdict
+from verifier.gate import Decision
+from verifier.suite import Outcome
 from verifier.trace.markdown import code_list, table
 
 
@@ -16,24 +17,35 @@ def conditions(decision: Decision) -> str:
 def consequences(decision: Decision) -> str:
     lines = []
     for boundary in decision.retired:
+        basis = "ratified after the fact" if boundary.ratified else "authorised in advance"
         lines.append(
             f"- Retired: `{boundary.old}`. Successor: `{boundary.successor}`, "
-            f"authorised by entry #{boundary.entry_seq}."
+            f"{basis} by entry #{boundary.entry_seq}."
         )
     if decision.carried:
         lines.append(
             f"- Carried forward: {len(decision.carried)} frozen tests stay binding, "
             "now against the successor. None is rewritten."
         )
-    lines += [f"- Violated obligation: `{o.id}` ({o.reason})" for o in decision.violated]
+    lines += [_violation(outcome, decision) for outcome in decision.violated]
     if decision.violated:
         lines.append(
             "- Next repair: fix the behaviour under the new name. Do not restore the old name."
         )
-    lines += [f"- Caveat: {caveat}" for caveat in decision.caveats]
-    if decision.verdict is Verdict.HOLD:
+    lines += [f"- Unverified: {reason}" for reason in decision.unproven]
+    if not decision.verdict.retires:
         lines.append("- Nothing is retired. Every frozen test stays binding against the snapshot.")
     return "\n".join(lines)
+
+
+def _violation(outcome: Outcome, decision: Decision) -> str:
+    """A failed assertion, with the declared obligation it is evidence for, if any."""
+    declared = [o for o in decision.evidence.snapshot.obligations if outcome.id in o.evidence]
+    evidence = f"`{outcome.id}` ({outcome.reason})"
+    if not declared:
+        return f"- Violated obligation, asserted by a frozen test but not declared: {evidence}"
+    about = "; ".join(f"{o.id}, {o.statement}" for o in declared)
+    return f"- Violated obligation: {about} Evidence: {evidence}"
 
 
 def scope_request(decision: Decision) -> str:

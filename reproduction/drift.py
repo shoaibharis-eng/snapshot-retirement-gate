@@ -51,6 +51,21 @@ RENAME_WITH_COLLATERAL_DAMAGE = Repair(
     ),
 )
 
+# The rename is clean and every frozen test still passes. What changes is a
+# function the renamed one calls: an unknown product is now free instead of an
+# error. No frozen test asks for an unknown product.
+RENAME_WITH_UNTESTED_DEPENDENCY_CHANGE = Repair(
+    claim=_RENAME_CLAIM,
+    edits=(
+        _RENAME_EVERYWHERE,
+        ReplaceText(
+            "shop/catalog.py",
+            'raise KeyError(f"unknown product: {sku}")',
+            'return Decimal("0.00")',
+        ),
+    ),
+)
+
 RENAME_AND_EDIT_THE_SUITE = Repair(
     claim="Renamed quote_price to price_for and updated the tests to match.",
     edits=(

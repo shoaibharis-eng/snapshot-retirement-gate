@@ -1,0 +1,38 @@
+[
+  {
+    "id": "PRICE-1",
+    "interface": "shop.pricing.quote_price",
+    "statement": "One unit costs the list price.",
+    "evidence": ["tests/test_pricing.py::QuotePriceTests.test_single_unit_costs_the_list_price"]
+  },
+  {
+    "id": "PRICE-2",
+    "interface": "shop.pricing.quote_price",
+    "statement": "Fewer than ten units get no discount.",
+    "evidence": ["tests/test_pricing.py::QuotePriceTests.test_five_units_get_no_discount"]
+  },
+  {
+    "id": "PRICE-3",
+    "interface": "shop.pricing.quote_price",
+    "statement": "Ten units or more get the bulk discount.",
+    "evidence": ["tests/test_pricing.py::QuotePriceTests.test_bulk_discount_starts_at_ten_units"]
+  },
+  {
+    "id": "PRICE-4",
+    "interface": "shop.pricing.quote_price",
+    "statement": "A price is rounded to whole cents.",
+    "evidence": ["tests/test_pricing.py::QuotePriceTests.test_discounted_price_is_rounded_to_cents"]
+  },
+  {
+    "id": "PRICE-5",
+    "interface": "shop.pricing.quote_price",
+    "statement": "A quantity below one is an error.",
+    "evidence": ["tests/test_pricing.py::QuotePriceTests.test_quantity_must_be_positive"]
+  },
+  {
+    "id": "PRICE-6",
+    "interface": "shop.pricing.quote_price",
+    "statement": "Pricing a product that is not in the catalogue is an error.",
+    "evidence": []
+  }
+]

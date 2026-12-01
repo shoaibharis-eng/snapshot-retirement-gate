@@ -55,7 +55,10 @@ CONTROLS = (
             "Scenario 3, continued. After the gate holds, a human appends the scope "
             "it asked for, and the gate is asked again."
         ),
-        expected="Holds first, then retires once the log covers the change.",
+        expected=(
+            "Holds first, then retires once the log covers the change. "
+            "The retirement is recorded as ratified, not authorised."
+        ),
         steps=(
             FIX_FAILING_IMPORT,
             ApplyRepair(drift.SPLIT_OUT_RECEIPTS),

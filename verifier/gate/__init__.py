@@ -9,22 +9,33 @@ from verifier.gate.decision import (
     Verdict,
 )
 from verifier.gate.delta import Change, ChangeKind, interface_delta
+from verifier.gate.dependencies import code_changes
 from verifier.gate.evidence import Evidence, collect
 from verifier.gate.gate import evaluate, judge
-from verifier.gate.provenance import AuthorisedRename, Provenance, net_renames, trace_provenance
+from verifier.gate.obligations import ObligationStatus
+from verifier.gate.provenance import (
+    Attribution,
+    LoggedRename,
+    Provenance,
+    net_renames,
+    trace_provenance,
+)
 
 __all__ = [
-    "AuthorisedRename",
+    "Attribution",
     "Change",
     "ChangeKind",
     "Decision",
     "Evidence",
     "Finding",
+    "LoggedRename",
+    "ObligationStatus",
     "Provenance",
     "RetiredBoundary",
     "ScopeRequest",
     "Status",
     "Verdict",
+    "code_changes",
     "collect",
     "evaluate",
     "interface_delta",

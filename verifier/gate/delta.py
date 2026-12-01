@@ -49,7 +49,7 @@ def interface_delta(before: Topology, after: Topology) -> tuple[Change, ...]:
             changes.append(Change(ChangeKind.SYMBOL_REMOVED, name))
         elif old is None:
             changes.append(Change(ChangeKind.SYMBOL_ADDED, name))
-        elif old.interface() != new.interface():
+        elif old != new:
             detail = f"{old.signature} became {new.signature}"
             changes.append(Change(ChangeKind.SIGNATURE_CHANGED, name, detail))
     for module in sorted(before.imports.keys() | after.imports.keys()):

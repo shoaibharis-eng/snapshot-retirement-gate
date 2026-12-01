@@ -1,8 +1,9 @@
 """The data model for a project's shape.
 
-A topology is two maps. ``symbols`` holds every public symbol under its
-qualified name, and ``imports`` holds, for every module, the project-internal
-names it imports. Modules are the keys of ``imports``.
+A topology is three maps. ``symbols`` holds the interface of every public
+symbol under its qualified name. ``imports`` holds, for every module, the
+project-internal names it imports; modules are its keys. ``bodies`` holds the
+code behind every top-level name, public or private, and what that code uses.
 """
 
 from __future__ import annotations
@@ -14,31 +15,45 @@ from typing import Any
 
 @dataclass(frozen=True)
 class Symbol:
-    """One public symbol.
-
-    ``kind`` and ``signature`` are its interface. ``fingerprint`` hashes its
-    body with the name left out, so a pure rename keeps the same fingerprint.
-    """
+    """The interface of one public symbol."""
 
     kind: str
     signature: str
-    fingerprint: str
-
-    def interface(self) -> tuple[str, str]:
-        return (self.kind, self.signature)
 
     def to_json(self) -> dict[str, str]:
-        return {"kind": self.kind, "signature": self.signature, "fingerprint": self.fingerprint}
+        return {"kind": self.kind, "signature": self.signature}
 
     @classmethod
     def from_json(cls, data: dict[str, str]) -> Symbol:
-        return cls(data["kind"], data["signature"], data["fingerprint"])
+        return cls(data["kind"], data["signature"])
+
+
+@dataclass(frozen=True)
+class Body:
+    """The code behind one top-level name.
+
+    ``fingerprint`` hashes the code with two things left out: the name being
+    defined, and the names of the project definitions it refers to. Those are
+    listed in ``uses``, in order. A pure rename therefore changes neither the
+    fingerprint of the renamed code nor that of its callers, only ``uses``.
+    """
+
+    fingerprint: str
+    uses: tuple[str, ...]
+
+    def to_json(self) -> dict[str, Any]:
+        return {"fingerprint": self.fingerprint, "uses": list(self.uses)}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Body:
+        return cls(data["fingerprint"], tuple(data["uses"]))
 
 
 @dataclass(frozen=True)
 class Topology:
     symbols: Mapping[str, Symbol]
     imports: Mapping[str, tuple[str, ...]]
+    bodies: Mapping[str, Body]
 
     @property
     def modules(self) -> tuple[str, ...]:
@@ -48,6 +63,7 @@ class Topology:
         return {
             "symbols": {name: symbol.to_json() for name, symbol in self.symbols.items()},
             "imports": {module: list(targets) for module, targets in self.imports.items()},
+            "bodies": {name: body.to_json() for name, body in self.bodies.items()},
         }
 
     @classmethod
@@ -55,6 +71,7 @@ class Topology:
         return cls(
             symbols={name: Symbol.from_json(item) for name, item in data["symbols"].items()},
             imports={module: tuple(targets) for module, targets in data["imports"].items()},
+            bodies={name: Body.from_json(item) for name, item in data["bodies"].items()},
         )
 
 

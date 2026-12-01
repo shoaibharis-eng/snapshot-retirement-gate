@@ -3,13 +3,18 @@
 Rules, in order:
 
 1. If integrity or any of the three agreed conditions does not pass, the
-   snapshot holds.
-2. If they pass but no authorised rename was carried out, there is nothing to
+   snapshot holds (``HOLD``).
+2. If they pass but no logged rename was carried out, there is nothing to
    retire and the snapshot holds.
-3. Otherwise the old interface is retired. Its tests are not: they carry over
-   to the successor. If they pass there, the retirement is clean. If they
-   fail, the behavioural obligation is preserved and the implementation is
-   what is wrong.
+3. Otherwise the frozen tests are replayed against the successor.
+   - A test fails its own assertion: a proven regression. The old name is
+     retired, its tests still bind, and the implementation is what is wrong
+     (``RETIRE_INTERFACE_ONLY``).
+   - Every test passes, and every obligation behind the name is accounted
+     for: the code is as frozen, or each declared obligation has a passing
+     test as evidence. The retirement is clean (``RETIRE``).
+   - Anything else: nothing shows a regression, and nothing shows that the
+     behaviour survived. The snapshot holds (``UNPROVEN``).
 
 The gate never creates or rewrites a test. It only decides which name a
 frozen test is bound to.
@@ -20,10 +25,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from verifier.gate.checks import run_checks
-from verifier.gate.decision import Decision, RetiredBoundary, Status, Verdict
+from verifier.gate.decision import Decision, RetiredBoundary, Verdict
 from verifier.gate.evidence import Evidence, SuiteRunner, collect
 from verifier.gate.scope_request import build_scope_request
-from verifier.log import InstructionLog
+from verifier.log import OBSERVATION, InstructionLog
 from verifier.snapshot import Snapshot
 from verifier.suite import run_frozen_suite
 
@@ -34,46 +39,73 @@ def evaluate(
     log: InstructionLog,
     run_suite: SuiteRunner = run_frozen_suite,
 ) -> Decision:
-    """Observe the project and decide what, if anything, may be retired."""
-    return judge(collect(project, snapshot, log, run_suite))
+    """Observe the project, note what has no scope, and decide."""
+    evidence = collect(project, snapshot, log, run_suite)
+    _note_unscoped_changes(log, evidence)
+    return judge(evidence)
 
 
 def judge(evidence: Evidence) -> Decision:
     findings = run_checks(evidence)
-    *conditions, preserved = findings
+    *conditions, preserved, accounted = findings
     blockers = [finding for finding in conditions if not finding.passed]
     renames = evidence.provenance.exercised
+    violated = evidence.rebound.assertion_failures() if evidence.rebound else ()
+    unproven: tuple[str, ...] = ()
 
     if blockers:
         verdict, headline = Verdict.HOLD, f"Snapshot holds. {blockers[0].summary}"
     elif not renames:
         verdict, headline = Verdict.HOLD, "Snapshot holds. No boundary change is pending."
-    elif preserved.passed:
-        verdict = Verdict.RETIRE
-        headline = "Old interface retired. Every frozen test passes against its successor."
-    elif preserved.status is Status.FAIL:
+    elif violated:
         verdict = Verdict.RETIRE_INTERFACE_ONLY
         headline = (
             "Old interface retired, behavioural obligation preserved. "
-            "The implementation fails frozen tests under the new name, so the "
+            "A frozen test fails its assertion under the new name, so the "
             "implementation is wrong, not the suite."
         )
+    elif preserved.passed and accounted.passed:
+        verdict = Verdict.RETIRE
+        headline = "Old interface retired. Every frozen test passes against its successor."
     else:
-        verdict, headline = Verdict.HOLD, f"Snapshot holds. {preserved.summary}"
+        verdict = Verdict.UNPROVEN
+        headline = (
+            "Snapshot holds. No frozen test shows a regression, "
+            "but the behaviour was not shown to survive either."
+        )
+        unproven = tuple(
+            reason
+            for finding in (preserved, accounted)
+            if not finding.passed
+            for reason in finding.details or (finding.summary,)
+        )
 
-    retiring = verdict is not Verdict.HOLD
-    retired = tuple(RetiredBoundary(r.old, r.new, r.entry_seq) for r in renames)
+    retired = tuple(RetiredBoundary(r.old, r.new, r.entry_seq, r.ratified) for r in renames)
     return Decision(
         verdict=verdict,
         headline=headline,
         findings=findings,
-        retired=retired if retiring else (),
-        carried=_carried_tests(evidence) if retiring else (),
-        violated=evidence.rebound.failures() if verdict is Verdict.RETIRE_INTERFACE_ONLY else (),
-        caveats=_caveats(evidence) if verdict is Verdict.RETIRE else (),
+        retired=retired if verdict.retires else (),
+        carried=_carried_tests(evidence) if verdict.retires else (),
+        violated=violated if verdict is Verdict.RETIRE_INTERFACE_ONLY else (),
+        unproven=unproven,
         scope_request=build_scope_request(evidence) if verdict is Verdict.HOLD else None,
         evidence=evidence,
     )
+
+
+def _note_unscoped_changes(log: InstructionLog, evidence: Evidence) -> None:
+    """Keep the log's record of what the gate saw without a scope current.
+
+    This is the gate's only memory, and it lives in the log. A scope that is
+    appended after such a note is a ratification, not an authorisation.
+    """
+    if evidence.log_problem:
+        return
+    notes = [entry for entry in evidence.entries if entry.kind == OBSERVATION]
+    unscoped = evidence.unscoped_symbols()
+    if unscoped != (notes[-1].observed if notes else ()):
+        log.observe(unscoped)
 
 
 def _carried_tests(evidence: Evidence) -> tuple[str, ...]:
@@ -84,14 +116,4 @@ def _carried_tests(evidence: Evidence) -> tuple[str, ...]:
         for file in evidence.snapshot.suite
         if any(file.is_pinned_to(name) for name in retired)
         for test in file.tests
-    )
-
-
-def _caveats(evidence: Evidence) -> tuple[str, ...]:
-    bindings = evidence.provenance.bindings()
-    return tuple(
-        f"The body of {bindings[old]} is not the body {old} had at the freeze. "
-        "Every frozen test still passes, but behaviour that no frozen test "
-        "asserts is unverified."
-        for old in evidence.rewritten
     )

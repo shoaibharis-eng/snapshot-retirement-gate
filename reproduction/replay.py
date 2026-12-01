@@ -11,10 +11,11 @@ from reproduction.scenarios import ApplyRepair, Evaluate, Instruct, Scenario, St
 from verifier.gate import Decision, Verdict, evaluate
 from verifier.hashing import short
 from verifier.log import InstructionLog
-from verifier.snapshot import Layout, Snapshot, freeze
+from verifier.snapshot import Layout, Snapshot, freeze, load_obligations
 
 BASELINE = Path(__file__).parent / "project"
 LAYOUT = Layout(packages=("shop",), tests_dir="tests")
+OBLIGATIONS = Path(__file__).parent / "obligations.json"
 
 
 @dataclass(frozen=True)
@@ -46,12 +47,15 @@ def replay(scenario: Scenario, workdir: Path) -> ScenarioRun:
 
     The project copy and the verifier's records live in sibling directories,
     which keeps the log and the snapshot apart from the code and the suite.
+    The declared obligations are read from outside the project as well, and
+    are fixed in the snapshot.
     """
     project = workdir / "project"
     records = workdir / "verifier-records"
     shutil.copytree(BASELINE, project, ignore=shutil.ignore_patterns("__pycache__"))
     log = InstructionLog(records / "instructions.jsonl")
-    freeze(project, LAYOUT, log).save(records / "snapshot.json")
+    obligations = load_obligations(OBLIGATIONS)
+    freeze(project, LAYOUT, log, obligations).save(records / "snapshot.json")
 
     snapshot = Snapshot.load(records / "snapshot.json")
     events = [Event(f"Suite frozen as snapshot `{short(snapshot.id)}`.")]
@@ -77,6 +81,10 @@ def _perform(step: Step, project: Path, snapshot: Snapshot, log: InstructionLog)
             f'Repair applied. The agent\'s own account, not used as evidence: "{step.repair.claim}"'
         )
     if isinstance(step, Evaluate):
+        entries_before = len(log.entries())
         decision = evaluate(project, snapshot, log)
-        return Event(f"Gate evaluated: `{decision.verdict.value}`.", decision, step.expect)
+        text = f"Gate evaluated: `{decision.verdict.value}`."
+        for note in log.entries()[entries_before:]:
+            text += f' It noted as entry #{note.seq}: "{note.instruction}"'
+        return Event(text, decision, step.expect)
     raise TypeError(f"unknown step: {step!r}")

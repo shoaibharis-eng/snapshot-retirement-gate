@@ -1,4 +1,4 @@
-"""Topology extraction: public symbols, signatures, imports, fingerprints."""
+"""Topology extraction: public symbols, signatures and imports."""
 
 from __future__ import annotations
 
@@ -73,27 +73,3 @@ class ExtractTests(ScratchTestCase):
     def test_topology_survives_json(self):
         topology = self.extract({"pkg/a.py": "from pkg.b import x\ndef f(): pass", "pkg/b.py": ""})
         self.assertEqual(Topology.from_json(topology.to_json()), topology)
-
-
-class FingerprintTests(ScratchTestCase):
-    def fingerprint(self, source: str, name: str) -> str:
-        files = {"pkg/__init__.py": "", "pkg/a.py": source}
-        topology = extract_topology(write_files(self.scratch, files), ("pkg",))
-        return topology.symbols[f"pkg.a.{name}"].fingerprint
-
-    def test_a_pure_rename_keeps_the_fingerprint(self):
-        before = self.fingerprint("def old(x):\n    return x + 1\n", "old")
-        after = self.fingerprint("def new(x):\n    return x + 1\n", "new")
-        self.assertEqual(before, after)
-
-    def test_comments_layout_and_docstrings_do_not_matter(self):
-        plain = self.fingerprint("def f(x):\n    return x + 1\n", "f")
-        dressed = self.fingerprint(
-            'def f(x):\n    """Add one."""\n    # explain\n    return (x +\n        1)\n', "f"
-        )
-        self.assertEqual(plain, dressed)
-
-    def test_a_changed_body_changes_the_fingerprint(self):
-        before = self.fingerprint("def f(x):\n    return x >= 10\n", "f")
-        after = self.fingerprint("def f(x):\n    return x > 10\n", "f")
-        self.assertNotEqual(before, after)

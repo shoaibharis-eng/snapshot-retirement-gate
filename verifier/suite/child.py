@@ -100,10 +100,7 @@ def run_file(path):
         # Run through a suite of one, so class and module fixtures still run.
         unittest.TestSuite([test]).run(recorder)
         name = f"{type(test).__name__}.{test._testMethodName}"
-        results[name] = {
-            "status": "fail" if recorder.problem else "pass",
-            "reason": recorder.problem,
-        }
+        results[name] = {"status": recorder.status, "reason": recorder.reason}
     return {"load_error": None, "tests": results}
 
 
@@ -116,32 +113,47 @@ def _flatten(suite):
 
 
 class _Recorder(unittest.TestResult):
-    """Remembers why a single test did not pass cleanly."""
+    """Remembers how a single test ended.
+
+    ``fail`` is kept for a failed assertion, the one outcome that shows the
+    behaviour is wrong. Anything else that is not a pass is an ``error``: the
+    test did not reach a verdict. One test can report several problems, for
+    example a failed assertion and then a failing clean-up. A failed assertion
+    is never overwritten by a later error.
+    """
 
     def __init__(self):
         super().__init__()
-        self.problem = ""
+        self.status = "pass"
+        self.reason = ""
 
     def addFailure(self, test, err):
         super().addFailure(test, err)
-        self.problem = _describe(err)
+        self._record("fail", _describe(err))
 
     def addError(self, test, err):
         super().addError(test, err)
-        self.problem = _describe(err)
+        self._record("error", _describe(err))
 
     def addSubTest(self, test, subtest, err):
         super().addSubTest(test, subtest, err)
         if err is not None:
-            self.problem = _describe(err)
+            asserted = issubclass(err[0], test.failureException)
+            self._record("fail" if asserted else "error", _describe(err))
 
     def addSkip(self, test, reason):
         super().addSkip(test, reason)
-        self.problem = "skipped"
+        self._record("error", "skipped")
 
     def addUnexpectedSuccess(self, test):
         super().addUnexpectedSuccess(test)
-        self.problem = "unexpected success"
+        self._record("error", "unexpected success")
+
+    def _record(self, status, reason):
+        first_problem = self.status == "pass"
+        assertion_after_error = status == "fail" and self.status == "error"
+        if first_problem or assertion_after_error:
+            self.status, self.reason = status, reason
 
 
 def _describe(err):

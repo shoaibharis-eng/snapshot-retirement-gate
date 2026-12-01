@@ -15,10 +15,17 @@ class Verdict(Enum):
     """Old interface retired. Its tests carry over to the successor and pass."""
 
     RETIRE_INTERFACE_ONLY = "RETIRE_INTERFACE_ONLY"
-    """Old interface retired, but its tests still bind and the code fails them."""
+    """Old interface retired. A carried test fails its assertion: a proven regression."""
+
+    UNPROVEN = "UNPROVEN"
+    """A hold. Nothing shows a regression, but nothing shows the behaviour survived."""
 
     HOLD = "HOLD"
     """Nothing is retired. The snapshot stays fully binding."""
+
+    @property
+    def retires(self) -> bool:
+        return self in (Verdict.RETIRE, Verdict.RETIRE_INTERFACE_ONLY)
 
 
 class Status(Enum):
@@ -47,6 +54,8 @@ class RetiredBoundary:
     old: str
     successor: str
     entry_seq: int
+    ratified: bool = False
+    """True if the covering entry was a sign-off after the gate had held."""
 
 
 @dataclass(frozen=True)
@@ -68,7 +77,8 @@ class Decision:
     carried: tuple[str, ...]
     """Frozen tests that stay binding, now against the successor interface."""
     violated: tuple[Outcome, ...]
-    """Carried tests the current implementation fails."""
-    caveats: tuple[str, ...]
+    """Carried tests whose assertions the current implementation fails."""
+    unproven: tuple[str, ...]
+    """What kept the gate from showing that the behaviour survived."""
     scope_request: ScopeRequest | None
     evidence: Evidence

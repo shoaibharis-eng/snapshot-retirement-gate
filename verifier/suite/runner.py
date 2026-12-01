@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from verifier.snapshot import FrozenFile
-from verifier.suite.results import FAIL, UNLOADABLE, Outcome, SuiteRun
+from verifier.suite.results import ERROR, UNLOADABLE, Outcome, SuiteRun
 
 _CHILD = Path(__file__).with_name("child.py")
 _TIMEOUT_SECONDS = 120
@@ -63,7 +63,7 @@ def _outcomes(frozen: FrozenFile, report: dict) -> list[Outcome]:
     for test in frozen.tests:
         result = report["tests"].get(test)
         if result is None:
-            outcomes.append(Outcome(frozen.path, test, FAIL, "test was not collected"))
+            outcomes.append(Outcome(frozen.path, test, ERROR, "test was not collected"))
         else:
             outcomes.append(Outcome(frozen.path, test, result["status"], result["reason"]))
     return outcomes

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from tests.support import MINI_LAYOUT, FrozenProjectTestCase
 from verifier.snapshot import freeze, suite_drift
-from verifier.suite import FAIL, PASS, UNLOADABLE, run_frozen_suite
+from verifier.suite import ERROR, FAIL, PASS, UNLOADABLE, run_frozen_suite
 
 
 class AsFrozenTests(FrozenProjectTestCase):
@@ -22,6 +22,27 @@ class AsFrozenTests(FrozenProjectTestCase):
         doubled = failures["tests/test_maths.py::DoubleTests.test_doubles_a_number"]
         self.assertEqual(doubled.status, FAIL)
         self.assertEqual(doubled.reason, "AssertionError: 9 != 8")
+
+    def test_an_exception_is_not_an_assertion_failure(self):
+        self.edit("app/maths.py", "return value * 2", "raise RuntimeError('boom')")
+        run = self.run_suite()
+        self.assertEqual({outcome.status for outcome in run.outcomes}, {ERROR})
+        self.assertEqual(run.assertion_failures(), ())
+        self.assertEqual(len(run.failures()), 3)
+
+    def test_a_failed_assertion_is_not_hidden_by_a_failing_clean_up(self):
+        self.edit("app/maths.py", "return value * 2", "return value * 2 + 1")
+        self.edit(
+            "tests/test_report.py",
+            "    def test_summary",
+            "    def tearDown(self):\n        raise RuntimeError('clean-up broke')\n\n"
+            "    def test_summary",
+        )
+        snapshot = freeze(self.project, MINI_LAYOUT, self.log)
+        run = run_frozen_suite(self.project, snapshot.suite)
+        (report,) = run.for_file("tests/test_report.py")
+        self.assertEqual(report.status, FAIL)
+        self.assertIn("AssertionError", report.reason)
 
     def test_a_file_that_cannot_be_imported_accounts_for_all_its_tests(self):
         self.edit("app/maths.py", "def double(", "def twice(")

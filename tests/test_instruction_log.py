@@ -3,7 +3,17 @@
 from __future__ import annotations
 
 from tests.support import ScratchTestCase
-from verifier.log import GENESIS, InstructionLog, LogHead, LogIntegrityError, Rename, Scope
+from verifier.log import (
+    GATE,
+    GENESIS,
+    INSTRUCTION,
+    OBSERVATION,
+    InstructionLog,
+    LogHead,
+    LogIntegrityError,
+    Rename,
+    Scope,
+)
 
 RENAME = Scope((Rename("app.maths.double", "app.maths.twice"),))
 
@@ -37,6 +47,17 @@ class AppendTests(ScratchTestCase):
         before = self.log.path.read_bytes()
         self.log.append("orchestrator", "two", RENAME)
         self.assertTrue(self.log.path.read_bytes().startswith(before))
+
+    def test_an_observation_by_the_gate_joins_the_same_chain(self):
+        instruction = self.log.append("orchestrator", "one", RENAME)
+        note = self.log.observe(("app.maths.double",))
+        self.assertEqual((instruction.kind, note.kind), (INSTRUCTION, OBSERVATION))
+        self.assertEqual((note.seq, note.prev_hash), (2, instruction.entry_hash))
+        self.assertEqual((note.issued_by, note.observed), (GATE, ("app.maths.double",)))
+        self.assertEqual(self.log.entries(), (instruction, note))
+
+    def test_an_observation_carries_no_scope(self):
+        self.assertEqual(self.log.observe(("app.maths.double",)).scope, Scope())
 
     def test_entries_after_an_anchor_are_only_the_newer_ones(self):
         self.log.append("orchestrator", "one", Scope())
@@ -77,6 +98,11 @@ class TamperTests(ScratchTestCase):
     def test_reordering_entries_is_detected(self):
         self.rewrite(lambda lines: [lines[1], lines[0], lines[2]])
         with self.assertRaises(LogIntegrityError):
+            self.log.entries()
+
+    def test_an_unknown_kind_of_entry_is_detected(self):
+        self.rewrite(lambda lines: [lines[0].replace('"kind":"instruction"', '"kind":"decree"')])
+        with self.assertRaisesRegex(LogIntegrityError, "unknown kind of entry"):
             self.log.entries()
 
     def test_a_line_that_is_not_an_entry_is_detected(self):

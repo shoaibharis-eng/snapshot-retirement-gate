@@ -20,7 +20,7 @@ class ProvenanceTests(FrozenProjectTestCase):
         self.rename_double_everywhere()
         provenance = self.provenance()
         self.assertEqual(provenance.uncovered(), ())
-        self.assertEqual({a.entry_seq for a in provenance.attributions}, {1})
+        self.assertEqual({a.rename.entry_seq for a in provenance.attributions}, {1})
         self.assertEqual(provenance.bindings(), {"app.maths.double": "app.maths.twice"})
 
     def test_without_an_entry_nothing_is_covered(self):

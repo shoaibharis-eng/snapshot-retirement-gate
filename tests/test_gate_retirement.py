@@ -1,11 +1,9 @@
-"""The gate when retirement is on the table: clean, partial, with a caveat."""
+"""The gate when retirement is on the table: clean, or a proven regression."""
 
 from __future__ import annotations
 
-from tests.support import MINI_LAYOUT, FrozenProjectTestCase, ScratchTestCase, write_files
-from verifier.gate import RetiredBoundary, Status, Verdict, evaluate
-from verifier.log import InstructionLog, Rename, Scope
-from verifier.snapshot import freeze
+from tests.support import FrozenProjectTestCase
+from verifier.gate import RetiredBoundary, Status, Verdict
 
 MATHS_TESTS = (
     "tests/test_maths.py::DoubleTests.test_doubles_a_number",
@@ -33,9 +31,12 @@ class CleanRenameTests(FrozenProjectTestCase):
         self.assertEqual(self.decision.carried, MATHS_TESTS)
         self.assertEqual(self.decision.violated, ())
 
-    def test_an_unchanged_body_needs_no_caveat(self):
-        self.assertEqual(self.decision.caveats, ())
-        self.assertEqual(self.decision.evidence.rewritten, ())
+    def test_unchanged_code_leaves_nothing_unverified(self):
+        self.assertEqual(self.decision.evidence.code_changes, {})
+        self.assertEqual(self.decision.unproven, ())
+
+    def test_a_scope_logged_in_advance_is_an_authorisation(self):
+        self.assertFalse(self.decision.retired[0].ratified)
 
 
 class RenameWithBehaviourChangeTests(FrozenProjectTestCase):
@@ -64,17 +65,6 @@ class RenameWithBehaviourChangeTests(FrozenProjectTestCase):
         self.assertEqual(self.decision.carried, MATHS_TESTS)
 
 
-class RefactorDuringRenameTests(FrozenProjectTestCase):
-    def test_a_rewritten_body_that_still_passes_retires_with_a_caveat(self):
-        self.authorise("app.maths.double", "app.maths.twice")
-        self.rename_double_everywhere()
-        self.edit("app/maths.py", "return value * 2", "return value + value")
-        decision = self.decide()
-        self.assertIs(decision.verdict, Verdict.RETIRE)
-        self.assertEqual(decision.evidence.rewritten, ("app.maths.double",))
-        self.assertIn("behaviour that no frozen test asserts is unverified", decision.caveats[0])
-
-
 class ChainedRenameTests(FrozenProjectTestCase):
     def test_renames_from_two_entries_compose(self):
         self.authorise("app.maths.double", "app.maths.twice")
@@ -97,55 +87,3 @@ class NeverRegenerateTests(FrozenProjectTestCase):
         self.decide()
         after = {path: path.read_bytes() for path in self.project.rglob("*") if path.is_file()}
         self.assertEqual(before, after)
-
-
-class ForgottenCallerTests(ScratchTestCase):
-    """The replay must not hide a caller that still uses the retired name."""
-
-    FILES = {
-        "app/__init__.py": "",
-        "app/maths.py": "def double(value):\n    return value * 2\n",
-        "app/report.py": """
-            import app.maths
-
-
-            def summary(value):
-                return app.maths.double(value)
-        """,
-        "tests/__init__.py": "",
-        "tests/test_app.py": """
-            import unittest
-
-            from app.maths import double
-            from app.report import summary
-
-
-            class AppTests(unittest.TestCase):
-                def test_double(self):
-                    self.assertEqual(double(2), 4)
-
-                def test_summary(self):
-                    self.assertEqual(summary(2), 4)
-        """,
-    }
-
-    def test_the_old_name_comes_back_for_the_suite_only(self):
-        project = write_files(self.scratch / "project", self.FILES)
-        log = InstructionLog(self.scratch / "instructions.jsonl")
-        snapshot = freeze(project, MINI_LAYOUT, log)
-        log.append(
-            "orchestrator",
-            "Rename double.",
-            Scope((Rename("app.maths.double", "app.maths.twice"),)),
-        )
-        self.rename_only_the_definition(project)
-
-        decision = evaluate(project, snapshot, log)
-
-        self.assertIs(decision.verdict, Verdict.RETIRE_INTERFACE_ONLY)
-        self.assertEqual([outcome.test for outcome in decision.violated], ["AppTests.test_summary"])
-
-    @staticmethod
-    def rename_only_the_definition(project) -> None:
-        path = project / "app" / "maths.py"
-        path.write_text(path.read_text().replace("def double(", "def twice("))

@@ -3,15 +3,20 @@
 Stored as JSON Lines, one sealed entry per line, outside both the code and the
 test suite. The class offers no way to edit or remove an entry, and every read
 re-verifies the hash chain, so an edit made behind its back is detected.
+
+Two kinds of entry share the chain: instructions, each with its scope, and the
+gate's own observations of changes it saw without a scope.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from verifier.hashing import canonical_json
-from verifier.log.entry import GENESIS, LogEntry, LogHead
+from verifier.log.entry import GATE, GENESIS, OBSERVATION, LogEntry, LogHead
 from verifier.log.scope import Scope, ScopeError
 
 
@@ -25,9 +30,19 @@ class InstructionLog:
 
     def append(self, issued_by: str, instruction: str, scope: Scope) -> LogEntry:
         """Record an instruction and its scope at the end of the log."""
+        return self._append(issued_by=issued_by, instruction=instruction, scope=scope)
+
+    def observe(self, unscoped: Sequence[str]) -> LogEntry:
+        """Record, as the gate, the interface changes it saw without a scope."""
+        note = "Nothing is left without a scope."
+        if unscoped:
+            note = "Saw without a scope: " + ", ".join(unscoped) + "."
+        return self._append(kind=OBSERVATION, issued_by=GATE, instruction=note, observed=unscoped)
+
+    def _append(self, **content: Any) -> LogEntry:
         entries = self.entries()
         prev_hash = entries[-1].entry_hash if entries else GENESIS
-        entry = LogEntry.seal(len(entries) + 1, issued_by, instruction, scope, prev_hash)
+        entry = LogEntry.seal(len(entries) + 1, prev_hash, **content)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write(canonical_json(entry.to_json()) + "\n")

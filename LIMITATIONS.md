@@ -15,30 +15,73 @@ holds.
   scope is inferred from the diff, which the agent wrote. A reviewer who
   approves drafts without reading them has moved the authorisation back to the
   agent. The trace labels the draft as a question for this reason.
-- **Ratifying after the fact is allowed.** Scenario 6 shows a human appending
-  the scope after the repair. The gate cannot tell an instruction that came
-  before a repair from one written afterwards to justify it. It relies on the
-  agent being unable to write to the log.
+- **Ratifying after the fact is allowed, and recorded as such.** Scenario 6
+  shows a human appending the scope after the repair. The gate marks it as
+  ratified, not authorised, because it had already noted the change in the log
+  as having no scope. It can only tell the two apart if it was asked between
+  the repair and the sign-off. If both arrive before the gate looks, the entry
+  counts as an authorisation. The reverse also happens: if a noted change is
+  undone and the gate is not asked again, a later instruction for the same
+  change is taken for a ratification. The note is also only as trustworthy as the log:
+  it relies on the agent being unable to write there.
 - **Legitimacy is not checked.** The gate never asks whether the boundary
   change was actually needed to fix the import. It only reports that it
   happened and was not covered.
 
-## 2. The behavioural evidence is only as good as the frozen suite
+## 2. The behavioural evidence has edges
 
 `preserved` replays the frozen tests against the successor. It proves that the
 behaviour the suite *asserts* survived the rename, and nothing more.
+`accounted` covers the rest in two ways: a declared obligation with a passing
+test is shown, and if the renamed symbol and everything it depends on are as
+they were frozen, nothing can have moved.
 
-- A behaviour change that no frozen test observes is retired cleanly.
+- **The code comparison only sees what it can read.** That is the
+  module-level functions, classes and constants of the project, reached by
+  name, whatever the import style. A change in a data file, an environment
+  variable or a third-party library is invisible. So is code reached
+  dynamically: through `getattr`, a registry, monkey-patching, or a method
+  called on an object that was passed in. Module-level statements that are not
+  definitions are not compared either. Scenario 8 is caught only because the
+  dependency is a plain function call.
+- **Once the code changed, an obligation without a test stays unverified.**
+  The comparison is always against the original freeze, and no test can be
+  added after it. So the gate keeps answering `UNPROVEN` until the change is
+  undone, however harmless the change is. The way out exists only where
+  obligations were declared with tests at the freeze. For an interface with
+  no declared obligations, any change to the code behind it holds, including
+  a real bug fix made in the same repair as the rename. A later repair that
+  touches that code also turns an earlier clean retirement back into
+  `UNPROVEN`.
+- **The comparison is structural.** Two bodies that behave the same but are
+  written differently count as changed.
+- **Only a failed assertion counts as a proven regression.** A test that stops
+  on an unexpected exception is reported as `UNPROVEN`, because the gate
+  cannot tell a crash in the code from a limit of the replay. A real crash is
+  therefore under-reported as "not shown", never as a pass.
 - Code that no frozen test runs is not exercised at all. A leftover
   `from module import old_name` is still caught, because the gate sees the
   import in the topology. A leftover use through the module, such as
   `module.old_name(...)`, in code no test runs is not caught.
-- The body comparison narrows this, but only for the renamed symbol's own body.
-  A change inside a helper it calls is invisible to the comparison. A changed
-  body with a passing replay produces a caveat, not a hold.
-- A flaky test counts as a failure. The gate does not retry.
+- A flaky test counts as not passing. The gate does not retry.
 
-## 3. Only renames can be authorised
+## 3. Declared obligations are taken on trust
+
+- **The list is taken as complete.** Once every declared obligation of an
+  interface has a passing test, the gate retires even though the code changed.
+  Behaviour that nobody declared can change with it. Scenario 8 is caught only
+  because someone wrote `PRICE-6` down.
+- **The link from an obligation to its test is declared, not checked.** The
+  gate cannot tell whether a cited test really tests the statement. A weak
+  test cited as evidence makes an obligation look shown.
+- **An obligation without a test can only be reported, never checked.** The
+  statement is prose. The gate says "unverified" and stops there.
+- **Only the retired interface's own obligations are consulted.** An
+  obligation declared on a function it depends on is not.
+- **Obligations are fixed at the freeze.** There is no way to add, change or
+  withdraw one afterwards, and the file is trusted in the same way as the log.
+
+## 4. Only renames can be authorised
 
 The scope vocabulary has one operation. Everything else holds for a human:
 
@@ -51,7 +94,7 @@ change would need an adapter, and an adapter is new test-side code, which is
 too close to regenerating tests. A whole-module move works but has to be
 authorised symbol by symbol.
 
-## 4. Re-binding has blind spots
+## 5. Re-binding has blind spots
 
 - A retired name is answered only for code running in a frozen suite module,
   so that a caller the repair forgot is not hidden. This is decided by looking
@@ -59,16 +102,15 @@ authorised symbol by symbol.
   CPython.
 - A test that reaches the old name indirectly is therefore not served: a
   string patch such as `mock.patch("a.b.old")`, or a helper that lives outside
-  the tests directory. That test fails under replay, and the gate reports a
-  violated obligation that is really a limit of the harness. It errs toward
-  not retiring cleanly.
+  the tests directory. That test stops on an error under replay, and the gate
+  answers `UNPROVEN`. It errs toward not retiring.
 - When the old module is gone entirely, an empty stand-in module takes its
   place during the replay. The stand-in exists for everyone, so a leftover
   bare `import old_module` in the implementation is not caught by the replay.
 - Code under test can detect that it is being replayed and behave differently.
 - The child interpreter is not a sandbox. Running the suite runs repaired code.
 
-## 5. Pins and failures are attributed statically
+## 6. Pins and failures are attributed statically
 
 - Pins come from the import statements of each test file. A test that reaches
   an interface another way (an import inside a helper, `getattr`, a fixture)
@@ -83,7 +125,7 @@ authorised symbol by symbol.
   at call time fails with `AttributeError` inside the test, counts as a
   behavioural failure, and makes the gate hold. This errs toward holding.
 
-## 6. The topology is static and Python-only
+## 7. The topology is static and Python-only
 
 - Public means "top-level name without a leading underscore". `__all__` is
   ignored.
@@ -99,7 +141,7 @@ authorised symbol by symbol.
 - A module with a syntax error is treated as exporting nothing. The gate holds,
   but the trace reports removed symbols and not the syntax error.
 
-## 7. The trust boundaries are conventions here
+## 8. The trust boundaries are conventions here
 
 In this prototype everything runs as one user in one process. The separation
 the design depends on is not enforced.
@@ -108,7 +150,8 @@ the design depends on is not enforced.
   removing the **newest** entries, because nothing outside the log knows how
   long it should be. That removes authority, so it fails toward holding.
 - `issued_by` is an unauthenticated string. Nothing stops an agent writing
-  `human:reviewer` if it can write to the log at all.
+  `human:reviewer`, or an observation in the gate's name, if it can write to
+  the log at all.
 - The snapshot's id detects corruption of the file. A consistent rewrite of the
   snapshot and its id is not detected unless the id is kept somewhere the
   agent cannot reach.
@@ -119,7 +162,7 @@ the design depends on is not enforced.
 A real deployment needs the log and the snapshot in a store the repair agent
 has no write access to, and signed entries.
 
-## 8. Scope breaches are all or nothing
+## 9. Scope breaches are all or nothing
 
 One out-of-scope change holds everything, including a clean authorised rename
 made in the same repair. That is deliberate: a repair that did more than it was
@@ -130,22 +173,22 @@ The import rule is also loose on one side. Any import change inside the two
 modules a rename touches is accepted as part of the rename, so a new dependency
 added there rides along.
 
-## 9. Obligations accumulate
+## 10. Obligations accumulate
 
 Nothing is ever re-frozen. Carried tests stay bound through the log forever,
-and each evaluation recomputes from the original snapshot and the whole log.
+and each evaluation recomputes from the original snapshot and the whole log,
+which also grows by one note each time what the gate sees without a scope
+changes.
 There is no path for retiring a behavioural obligation on purpose, for example
 when a requirement really changes. That would need a second kind of scope and
 its own evidence, and it is the point where "never regenerate tests" stops
 being a sufficient rule.
 
-## 10. Smaller gaps
+## 11. Smaller gaps
 
 - When several renames are replayed together, a failure is not attributed to
-  one of them. All of them get `RETIRE_INTERFACE_ONLY`.
+  one of them. All of them get the same verdict.
 - If the child interpreter crashes, or the suite runs for more than two
   minutes, the gate raises an error instead of returning `HOLD`. Nothing is
   retired, but no trace is written either.
 - Appends to the log are not safe against concurrent writers.
-- Fingerprints are compared structurally. Two bodies that behave the same but
-  are written differently count as changed.

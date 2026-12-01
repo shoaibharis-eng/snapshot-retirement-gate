@@ -31,6 +31,33 @@ class TraceTests(ScratchTestCase):
         ):
             self.assertIn(expected, document)
 
+    def test_every_trace_records_what_the_gate_knew_when_it_decided(self):
+        for scenario in SCENARIOS:
+            with self.subTest(scenario=scenario.slug):
+                document = (TRACES / trace_filename(replay_in_scratch(scenario))).read_text()
+                self.assertIn("### What the gate knew", document)
+                for record in (
+                    "| Snapshot | `",
+                    "| Instruction log | entry #",
+                    "| Obligations | 6 declared (`",
+                ):
+                    self.assertIn(record, document)
+
+    def test_the_ratified_trace_keeps_the_difference_on_record(self):
+        document = trace_document(replay_in_scratch(find("human-ratifies")))
+        self.assertIn("noted by the gate: Saw without a scope", document)
+        self.assertIn("ratified after the fact by entry #3", document)
+
+    def test_the_unproven_trace_names_what_is_unverified(self):
+        document = trace_document(replay_in_scratch(find("untested-dependency-change")))
+        self.assertIn("### Verdict: `UNPROVEN`", document)
+        self.assertIn("- Unverified: shop.pricing.price_for depends on", document)
+        self.assertIn(
+            "| PRICE-6 | `shop.pricing.quote_price` | Pricing a product that is not in the "
+            "catalogue is an error. | none | **unverified** |",
+            document,
+        )
+
     def test_the_unlogged_trace_spells_out_the_question_for_a_human(self):
         document = trace_document(replay_in_scratch(find("unlogged-repair")))
         self.assertIn("**Scope decision needed from a human**", document)
@@ -49,7 +76,7 @@ class CommandLineTests(ScratchTestCase):
         code, output = self.run_cli("--traces", str(self.scratch))
         self.assertEqual(code, 0)
         self.assertEqual(len(list(self.scratch.glob("*.md"))), len(SCENARIOS))
-        self.assertIn("rename-changes-behaviour  RETIRE_INTERFACE_ONLY", output)
+        self.assertRegex(output, r"rename-changes-behaviour +RETIRE_INTERFACE_ONLY +yes")
 
     def test_one_scenario_can_be_printed_by_number_or_name(self):
         by_number = self.run_cli("3")

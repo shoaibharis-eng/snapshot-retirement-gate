@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
 from verifier.hashing import digest
@@ -10,6 +11,11 @@ from verifier.log.scope import Scope
 
 GENESIS = "0" * 64
 """The ``prev_hash`` of the first entry, and the head of an empty log."""
+
+INSTRUCTION = "instruction"
+OBSERVATION = "observation"
+GATE = "gate"
+"""Who an observation is issued by."""
 
 
 @dataclass(frozen=True)
@@ -29,22 +35,39 @@ class LogHead:
 
 @dataclass(frozen=True)
 class LogEntry:
-    """A repair instruction together with the scope it was given."""
+    """A repair instruction with its scope, or an observation by the gate.
+
+    An observation is the gate writing down the interface changes it saw that
+    no scope covered. It authorises nothing. Its place in the chain is what
+    later tells a ratification, a sign-off after the fact, from an
+    authorisation given in advance.
+    """
 
     seq: int
+    kind: str
     issued_by: str
     instruction: str
     scope: Scope
+    observed: tuple[str, ...]
     prev_hash: str
     entry_hash: str
 
     @classmethod
     def seal(
-        cls, seq: int, issued_by: str, instruction: str, scope: Scope, prev_hash: str
+        cls,
+        seq: int,
+        prev_hash: str,
+        *,
+        issued_by: str,
+        instruction: str,
+        scope: Scope | None = None,
+        kind: str = INSTRUCTION,
+        observed: Sequence[str] = (),
     ) -> LogEntry:
         """Build an entry whose hash commits to its content and its predecessor."""
-        unsealed = cls(seq, issued_by, instruction, scope, prev_hash, entry_hash="")
-        return cls(seq, issued_by, instruction, scope, prev_hash, digest(unsealed._body()))
+        scope = scope or Scope()
+        unsealed = cls(seq, kind, issued_by, instruction, scope, tuple(observed), prev_hash, "")
+        return replace(unsealed, entry_hash=digest(unsealed._body()))
 
     def is_sealed(self) -> bool:
         return self.entry_hash == digest(self._body())
@@ -54,11 +77,15 @@ class LogEntry:
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> LogEntry:
+        if data["kind"] not in (INSTRUCTION, OBSERVATION):
+            raise ValueError(f"unknown kind of entry: {data['kind']!r}")
         return cls(
             seq=data["seq"],
+            kind=data["kind"],
             issued_by=data["issued_by"],
             instruction=data["instruction"],
             scope=Scope.from_json(data["scope"]),
+            observed=tuple(data["observed"]),
             prev_hash=data["prev_hash"],
             entry_hash=data["entry_hash"],
         )
@@ -66,8 +93,10 @@ class LogEntry:
     def _body(self) -> dict[str, Any]:
         return {
             "seq": self.seq,
+            "kind": self.kind,
             "issued_by": self.issued_by,
             "instruction": self.instruction,
             "scope": self.scope.to_json(),
+            "observed": list(self.observed),
             "prev_hash": self.prev_hash,
         }

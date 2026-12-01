@@ -6,6 +6,9 @@ from dataclasses import dataclass
 
 PASS = "pass"
 FAIL = "fail"
+"""The test ran and one of its assertions failed."""
+ERROR = "error"
+"""The test did not reach a verdict: it raised, was skipped or was not collected."""
 UNLOADABLE = "unloadable"
 """The test's file could not be imported, so the test never reached the code."""
 
@@ -30,7 +33,12 @@ class SuiteRun:
     binding_errors: tuple[str, ...] = ()
 
     def failures(self) -> tuple[Outcome, ...]:
+        """Every test that did not pass, for whatever reason."""
         return tuple(outcome for outcome in self.outcomes if outcome.status != PASS)
+
+    def assertion_failures(self) -> tuple[Outcome, ...]:
+        """Tests that ran and were contradicted by their own assertions."""
+        return tuple(outcome for outcome in self.outcomes if outcome.status == FAIL)
 
     def for_file(self, path: str) -> tuple[Outcome, ...]:
         return tuple(outcome for outcome in self.outcomes if outcome.file == path)

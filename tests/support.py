@@ -10,7 +10,7 @@ from pathlib import Path
 
 from verifier.gate import Decision, evaluate
 from verifier.log import InstructionLog, Rename, Scope
-from verifier.snapshot import Layout, freeze
+from verifier.snapshot import Layout, Obligation, freeze
 
 MINI_LAYOUT = Layout(packages=("app",))
 
@@ -98,6 +98,10 @@ class FrozenProjectTestCase(ScratchTestCase):
         self.edit("app/maths.py", "def double(", "def twice(")
         self.edit("app/report.py", "import double", "import twice")
         self.edit("app/report.py", "{double(value)}", "{twice(value)}")
+
+    def declare(self, *obligations: Obligation) -> None:
+        """Freeze again, this time with declared obligations."""
+        self.snapshot = freeze(self.project, MINI_LAYOUT, self.log, obligations)
 
     def decide(self) -> Decision:
         return evaluate(self.project, self.snapshot, self.log)
